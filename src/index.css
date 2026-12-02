@@ -1,0 +1,12 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { @apply bg-gray-900 text-gray-100; }
+body { @apply m-0 min-h-screen font-sans bg-gray-900 text-gray-100; }
+
+* { scrollbar-width: thin; scrollbar-color: rgba(75, 85, 99, 0.6) transparent; }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(75, 85, 99, 0.6); border-radius: 9999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(107, 114, 128, 0.8); }

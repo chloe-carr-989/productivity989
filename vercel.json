@@ -1,0 +1,5 @@
+{
+  "rewrites": [
+    { "source": "/api/assignments/:id", "destination": "/api/assignments?id=:id" }
+  ]
+}
