@@ -27,7 +27,7 @@ const BTN_DONE_OFF =
   "text-sm md:text-xs px-2.5 py-1.5 md:px-1.5 md:py-0.5 rounded border border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-gray-800/60 flex-shrink-0";
 const DRAG_CLS = "text-gray-300 dark:text-gray-600 text-base md:text-xs flex-shrink-0 cursor-grab active:cursor-grabbing select-none";
 const ROW_CLS = "flex items-center gap-2 md:gap-1.5 group min-w-0 py-0.5 md:py-0";
-const DEL_BTN = "text-gray-400 dark:text-gray-600 hover:text-red-400 dark:hover:text-red-400 text-lg md:text-xs px-1 md:px-0 flex-shrink-0 md:opacity-0 md:group-hover:opacity-100 leading-none";
+const DEL_BTN = "text-gray-400 dark:text-gray-600 hover:text-red-400 dark:hover:text-red-400 text-lg md:text-xs px-1 md:px-0 flex-shrink-0 md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 md:group-hover:opacity-100 leading-none";
 const MENU_ITEM = "w-full px-3 py-2.5 md:py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800";
 
 // The selected semester's courses, rainbow-sorted, and a name -> color-styles lookup
@@ -611,7 +611,7 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   };
 
   // Clicks outside close the menu and the preset picker; clicks outside the course list end edit mode.
-  // Capture phase, because the sidebar stops mousedown from bubbling.
+  // Capture phase, because the sidebar stops mousedown from bubbling; pointerdown, because iOS skips mousedown on plain elements.
   useEffect(() => {
     if (!menuOpen && pickerId == null && !editing) return undefined;
     const onDown = (e) => {
@@ -621,8 +621,8 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
       setPickerId(null);
       if (editing && !rootRef.current?.contains(el)) stopEditing();
     };
-    document.addEventListener("mousedown", onDown, true);
-    return () => document.removeEventListener("mousedown", onDown, true);
+    document.addEventListener("pointerdown", onDown, true);
+    return () => document.removeEventListener("pointerdown", onDown, true);
   }); // re-subscribes each render so stopEditing sees current state
 
   const nameTaken = (name, exceptId) =>
@@ -738,12 +738,12 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
         </div>
       )}
 
-      {/* ⋮ (✓ while editing) sits in the first row's line, so it takes no vertical space */}
+      {/* ⋮ (✓ while editing) sits in the first row's line (last row's on phones), so it takes no vertical space */}
       <button
         type="button"
         data-legend-pop
         onClick={() => (editing ? stopEditing() : setMenuOpen((v) => !v))}
-        className="absolute right-0 top-0 w-9 h-9 md:w-6 md:h-6 -mt-0.5 md:-mt-1 flex items-center justify-center rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800"
+        className={`absolute right-0 bottom-0 md:bottom-auto md:top-0 w-9 h-9 md:w-6 md:h-6 -mb-0.5 md:mb-0 md:-mt-1 flex items-center justify-center rounded hover:text-gray-100 hover:bg-gray-800 ${menuOpen ? "text-gray-100 bg-gray-800" : "text-gray-400"}`}
         title={editing ? "done editing" : "courses"}
       >
         {editing ? <CheckIcon /> : <KebabIcon />}
@@ -751,7 +751,7 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
       {menuOpen && (
         <div
           data-legend-pop
-          className={`absolute z-[110] right-0 ${popUp ? "bottom-full mb-1" : "top-6 mt-1"} w-44 rounded-md border border-gray-700 bg-gray-900 shadow-lg py-1`}
+          className={`absolute z-[110] right-0 ${popUp ? "bottom-9 mb-1" : "top-6 mt-1"} w-44 rounded-md border border-gray-700 bg-gray-900 shadow-lg py-1`}
         >
           {menuItem("add course", () => {
             setRenamingId(null);
@@ -1029,7 +1029,7 @@ export default function Calendar({
   const todayStr = isoDate(today);
   const viewMonth = focusDate.getMonth();
   const numRows = days.length / 7;
-  const showMonthLabel = days.map((d, i) => i === 0 || d.getMonth() !== days[i - 1].getMonth());
+  const showMonthLabel = days.map((d, i) => i > 0 && d.getMonth() !== days[i - 1].getMonth());
 
   const menuAction = (fn) => () => { fn(); setContextMenu(null); };
 
