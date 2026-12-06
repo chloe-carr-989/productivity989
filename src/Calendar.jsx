@@ -635,8 +635,11 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   const rows = sortRainbow(draft ? [...courses, { id: "draft", name: draft.name, color: draft.color }] : courses);
   // Phones: rainbow order runs down each column, then across. Editing needs room for the input and x, so fewer columns.
   const cols = editing || draft ? 2 : 3;
+  const rowCount = Math.ceil(rows.length / cols);
+  // The ⋮ floats over the grid's bottom right corner; only a course that lands there has to leave room for it.
+  const cornerFilled = rows.length % rowCount === 0;
   const phoneGrid = {
-    gridTemplateRows: `repeat(${Math.ceil(rows.length / cols)}, auto)`,
+    gridTemplateRows: `repeat(${rowCount}, auto)`,
     gridTemplateColumns: `repeat(${cols}, minmax(0, ${cols === 2 ? "1fr" : "auto"}))`,
   };
   const menuItem = (label, fn, extra = "") => (
@@ -644,17 +647,17 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   );
 
   return (
-    <div ref={rootRef} className="relative pr-10 md:pr-7">
+    <div ref={rootRef} className={popUp ? "relative" : "relative pr-7"}>
       {rows.length === 0 ? (
         <p className="text-sm text-gray-500 py-1.5 md:py-0">no courses</p>
       ) : (
         <div className={popUp ? "grid grid-flow-col gap-x-2 gap-y-1" : "flex flex-col gap-y-1.5"} style={popUp ? phoneGrid : undefined}>
-          {rows.map((c) => {
+          {rows.map((c, i) => {
             const isDraft = c.id === "draft";
             const renaming = isDraft || renamingId === c.id;
             const canEdit = editing || isDraft;
             return (
-              <div key={c.id} className="relative flex items-center gap-2 md:gap-1.5 min-w-0 h-8 md:h-5">
+              <div key={c.id} className={`relative flex items-center gap-2 md:gap-1.5 min-w-0 h-8 md:h-5 ${popUp && cornerFilled && i === rows.length - 1 ? "pr-10" : ""}`}>
                 <ColorDot
                   color={c.color}
                   editable={canEdit}
