@@ -1,5 +1,6 @@
 {
   "rewrites": [
-    { "source": "/api/assignments/:id", "destination": "/api/assignments?id=:id" }
+    { "source": "/api/assignments/:id", "destination": "/api/assignments?id=:id" },
+    { "source": "/api/courses/:id", "destination": "/api/courses?id=:id" }
   ]
 }

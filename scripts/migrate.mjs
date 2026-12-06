@@ -7,14 +7,12 @@
 // With --apply it first saves every table to backups/<timestamp>.json (gitignored), then in one
 // transaction: deletes assignments that aren't Fall 2026 classes and flattens nested tasks to
 // "parent - child". Only the env file is read for the URL (never shell variables); it's never printed.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { neon } from "@neondatabase/serverless";
 import { CLASSES } from "../src/classes.js";
 import { flattenTasks } from "../src/tasks.js";
+import { ENV_FILE, readEnvVar } from "./env.mjs";
 
-const ENV_FILE = process.env.PRODUCTIVITY_ENV || join(homedir(), ".secrets", "productivity.env");
 // PowerShell drops npm's "--" separator, so npm keeps the flags as its own config
 // (npm_config_*). Accept them either way.
 const flag = (name) =>
@@ -25,21 +23,6 @@ const DROP_OTHERS = flag("drop-other-tables");
 function fail(...lines) {
   for (const line of lines) console.error(line);
   process.exit(1);
-}
-
-// Value of one active (not commented-out) KEY=VALUE line.
-function readEnvVar(path, name) {
-  if (!existsSync(path)) return "";
-  const re = new RegExp(`^\\s*(?:export\\s+)?${name}\\s*=\\s*(.*?)\\s*$`);
-  let value = "";
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const m = re.exec(line);
-    if (m) value = m[1];
-  }
-  if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
-    value = value.slice(1, -1);
-  }
-  return value;
 }
 
 const DATABASE_URL = readEnvVar(ENV_FILE, "NEON_DATABASE_URL");

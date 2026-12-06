@@ -1,14 +1,13 @@
-// Vercel function: /api/assignments and /api/assignments/:id (rewritten to ?id= in vercel.json).
-// Same JSON shape as v1's API, against v2's own Neon database.
-import { timingSafeEqual } from "node:crypto";
-import { neon } from "@neondatabase/serverless";
+// /api/assignments and /api/assignments/:id (rewritten to ?id= in vercel.json).
+// Every query is scoped to the signed-in user through the assignment's semester.
+import { NOW, route, str } from "./_lib/server.js";
 
 const COLUMNS = `
-  id, title, course, status, length,
-  coalesce(to_char(due_date, 'YYYY-MM-DD'), '') as due_date,
-  coalesce(due_time, '') as due_time,
-  coalesce(notes, '') as notes,
-  starred, subtasks`;
+  a.id, a.semester_id, a.title, a.course, a.status, a.length,
+  coalesce(to_char(a.due_date, 'YYYY-MM-DD'), '') as due_date,
+  coalesce(a.due_time, '') as due_time,
+  coalesce(a.notes, '') as notes,
+  a.starred, a.subtasks`;
 
 function toDict(r) {
   let subtasks = [];
@@ -16,42 +15,38 @@ function toDict(r) {
   return { ...r, starred: Boolean(r.starred), subtasks };
 }
 
-const str = (v) => (v == null ? "" : String(v)).trim();
 const parseDate = (v) => {
   const m = /^(\d{4}-\d{2}-\d{2})/.exec(str(v));
   return m && !Number.isNaN(Date.parse(m[1])) ? m[1] : null;
 };
 
-// When APP_PASSWORD is set, every request must send it in the x-app-key header.
-function authorized(req) {
-  const expected = process.env.APP_PASSWORD;
-  if (!expected) return true;
-  const given = Buffer.from(String(req.headers["x-app-key"] || ""));
-  const want = Buffer.from(expected);
-  return given.length === want.length && timingSafeEqual(given, want);
-}
-
-async function list(sql) {
-  const rows = await sql.query(`select ${COLUMNS} from assignment order by due_date is null, due_date, created_at`);
+async function list(sql, user) {
+  const rows = await sql.query(
+    `select ${COLUMNS} from assignment a join semester s on s.id = a.semester_id
+      where s.user_id = $1 order by a.due_date is null, a.due_date, a.created_at`,
+    [user.id]
+  );
   return [200, rows.map(toDict)];
 }
 
-async function create(sql, body) {
+async function create(sql, user, body) {
   const title = str(body.title), course = str(body.course), status = str(body.status), length = str(body.length);
   if (!title || !course || !status || !length) {
     return [400, { error: "missing required fields: title, course, status, length" }];
   }
   const rows = await sql.query(
-    `insert into assignment (title, course, status, length, due_date, due_time, notes, starred, subtasks)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+    `insert into assignment as a
+       (semester_id, title, course, status, length, due_date, due_time, notes, starred, subtasks, created_at, updated_at)
+     select $1::int, $2::text, $3::text, $4::text, $5::text, $6::date, $7::text, $8::text, $9::boolean, $10::text, ${NOW}, ${NOW}
+      where exists (select 1 from semester where id = $1::int and user_id = $11)
      returning ${COLUMNS}`,
-    [title, course, status, length, parseDate(body.due_date), str(body.due_time) || null, str(body.notes),
-     Boolean(body.starred), Array.isArray(body.subtasks) ? JSON.stringify(body.subtasks) : null]
+    [Number(body.semester_id) || 0, title, course, status, length, parseDate(body.due_date), str(body.due_time) || null,
+     str(body.notes), Boolean(body.starred), Array.isArray(body.subtasks) ? JSON.stringify(body.subtasks) : null, user.id]
   );
-  return [201, toDict(rows[0])];
+  return rows.length ? [201, toDict(rows[0])] : [404, { error: "semester not found" }];
 }
 
-async function update(sql, id, body) {
+async function update(sql, user, id, body) {
   const sets = [];
   const vals = [];
   const add = (col, v) => { vals.push(v); sets.push(`${col} = $${vals.length}`); };
@@ -65,44 +60,35 @@ async function update(sql, id, body) {
   if ("notes" in body) add("notes", str(body.notes));
   if ("starred" in body) add("starred", Boolean(body.starred));
   if ("subtasks" in body) add("subtasks", body.subtasks == null ? null : JSON.stringify(body.subtasks));
-  sets.push(`updated_at = now() at time zone 'utc'`);
-  vals.push(id);
+  sets.push(`updated_at = ${NOW}`);
+  vals.push(id, user.id);
+  const owned = `a.id = $${vals.length - 1} and s.id = a.semester_id and s.user_id = $${vals.length}`;
 
   // Finished work is never starred. SET sees the old row, so this is a second statement.
   const rows = await sql.transaction((tx) => [
-    tx.query(`update assignment set ${sets.join(", ")} where id = $${vals.length}`, vals),
-    tx.query(`update assignment set starred = false where id = $1 and status = 'done'`, [id]),
-    tx.query(`select ${COLUMNS} from assignment where id = $1`, [id]),
+    tx.query(`update assignment a set ${sets.join(", ")} from semester s where ${owned}`, vals),
+    tx.query(`update assignment a set starred = false from semester s
+               where a.id = $1 and a.status = 'done' and s.id = a.semester_id and s.user_id = $2`, [id, user.id]),
+    tx.query(`select ${COLUMNS} from assignment a join semester s on s.id = a.semester_id
+               where a.id = $1 and s.user_id = $2`, [id, user.id]),
   ]);
   const row = rows[2][0];
   return row ? [200, toDict(row)] : [404, { error: "not found" }];
 }
 
-async function remove(sql, id) {
-  const rows = await sql.query(`delete from assignment where id = $1 returning id`, [id]);
+async function remove(sql, user, id) {
+  const rows = await sql.query(
+    `delete from assignment a using semester s
+      where a.id = $1 and s.id = a.semester_id and s.user_id = $2 returning a.id`,
+    [id, user.id]
+  );
   return rows.length ? [200, { message: "deleted" }] : [404, { error: "not found" }];
 }
 
-export default async function handler(req, res) {
-  res.setHeader("Cache-Control", "no-store");
-  if (!authorized(req)) return res.status(401).json({ error: "unauthorized" });
-
-  const sql = neon(process.env.DATABASE_URL);
-  const rawId = req.query.id;
-  const id = rawId != null && /^\d+$/.test(String(rawId)) ? Number(rawId) : null;
-  if (rawId != null && id === null) return res.status(404).json({ error: "not found" });
-  const body = req.body && typeof req.body === "object" ? req.body : {};
-
-  try {
-    let result;
-    if (id === null && req.method === "GET") result = await list(sql);
-    else if (id === null && req.method === "POST") result = await create(sql, body);
-    else if (id !== null && req.method === "PUT") result = await update(sql, id, body);
-    else if (id !== null && req.method === "DELETE") result = await remove(sql, id);
-    else result = [405, { error: "method not allowed" }];
-    return res.status(result[0]).json(result[1]);
-  } catch (err) {
-    console.error(err);
-    return res.status(500).json({ error: "server error" });
-  }
-}
+export default route(({ req, sql, user, body, id }) => {
+  if (id === null && req.method === "GET") return list(sql, user);
+  if (id === null && req.method === "POST") return create(sql, user, body);
+  if (id !== null && req.method === "PUT") return update(sql, user, id, body);
+  if (id !== null && req.method === "DELETE") return remove(sql, user, id);
+  return [405, { error: "method not allowed" }];
+});

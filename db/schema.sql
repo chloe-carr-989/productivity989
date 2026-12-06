@@ -1,4 +1,5 @@
--- Same shape as v1's assignment table, so the migration is a straight copy.
+-- v1's assignment table, for reference. The live schema (accounts, semesters, courses, and
+-- assignment.semester_id) is created by the API on startup: see SCHEMA in api/_lib/server.js.
 create table if not exists assignment (
   id          serial primary key,
   title       varchar(200) not null,

@@ -13,9 +13,12 @@ A lean version of the productivity app with only the assignments calendar. It's 
    npm run migrate -- --apply --drop-other-tables   # also drop every table except assignment
    ```
    The script uses `NEON_DATABASE_URL` from `~/.secrets/productivity.env`.
-3. **Vercel.** Import the GitHub repo and name the project `productivity989`, which gives you `productivity989.vercel.app`. Then set these environment variables:
-   - `DATABASE_URL`: the v2 Neon connection string
-   - `APP_PASSWORD`: optional but recommended. Without it, anyone with the URL can read and edit.
+3. **Vercel.** Import the GitHub repo and name the project `productivity989`, which gives you `productivity989.vercel.app`. Set `DATABASE_URL` to the Neon connection string. The API creates or updates its tables on startup.
+4. **Accounts.** Everyone signs up on the site, and each account only sees its own courses and assignments. Assignments from before accounts existed belong to no one until you claim them:
+   ```sh
+   node scripts/claim.mjs <username>           # preview
+   node scripts/claim.mjs <username> --apply   # move them into that account's current semester
+   ```
 
 ## Local dev
 

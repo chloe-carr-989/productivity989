@@ -1,23 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
-import Calendar from "./Calendar";
-import { CLASSES } from "./classes";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Archive from "./Archive";
+import Calendar, { getWeekStart } from "./Calendar";
+import Login from "./Login";
+import { Unauthorized, api } from "./api";
+import { sortRainbow } from "./colors";
 import { flattenTasks } from "./tasks";
-
-const KEY_STORAGE = "p989.key";
-
-function loadKey() {
-  try { return localStorage.getItem(KEY_STORAGE) || ""; } catch { return ""; }
-}
-
-function saveKey(key) {
-  try { localStorage.setItem(KEY_STORAGE, key); } catch { /* storage unavailable */ }
-}
 
 function fromApi(row) {
   return {
     id: row.id,
+    semester_id: row.semester_id,
     title: row.title || "",
-    class: row.course || CLASSES[0],
+    class: row.course || "",
     status: row.status || "not started",
     length: row.length || "medium",
     due_date: row.due_date ? String(row.due_date).slice(0, 10) : "",
@@ -30,6 +24,7 @@ function fromApi(row) {
 
 function toApi(patch) {
   const out = {};
+  if ("semester_id" in patch) out.semester_id = patch.semester_id;
   if ("title" in patch) out.title = patch.title;
   if ("class" in patch) out.course = patch.class;
   if ("status" in patch) out.status = patch.status;
@@ -42,42 +37,55 @@ function toApi(patch) {
   return out;
 }
 
-class Unauthorized extends Error {}
+// Grid start that puts the semester's last assignment in the bottom row
+function lastFourWeeks(items) {
+  const last = items.map((a) => a.due_date).filter(Boolean).sort().pop();
+  if (!last) return getWeekStart(new Date());
+  const start = getWeekStart(new Date(`${last}T00:00:00`));
+  start.setDate(start.getDate() - 21);
+  return start;
+}
 
 export default function App() {
-  const [key, setKey] = useState(loadKey);
-  const [needsKey, setNeedsKey] = useState(false);
+  const [user, setUser] = useState(undefined); // undefined while checking, null when signed out
+  const [semesters, setSemesters] = useState([]);
+  const [semesterId, setSemesterId] = useState(null);
   const [items, setItems] = useState([]);
+  const [view, setView] = useState("calendar");
+  const [viewDate, setViewDate] = useState(() => getWeekStart(new Date()));
   const [error, setError] = useState("");
 
-  const api = useCallback(async (path, opts = {}) => {
-    const res = await fetch(`/api/assignments${path}`, {
-      ...opts,
-      headers: { "Content-Type": "application/json", "x-app-key": key, ...(opts.headers || {}) },
-    });
-    if (res.status === 401) throw new Unauthorized();
-    const data = await res.json().catch(() => null);
-    if (!res.ok) throw new Error((data && data.error) || `request failed: ${res.status}`);
-    return data;
-  }, [key]);
-
   const handleError = useCallback((err) => {
-    if (err instanceof Unauthorized) { setNeedsKey(true); return; }
+    if (err instanceof Unauthorized) { setUser(null); return; }
     console.error(err);
     setError(err.message || "something went wrong");
   }, []);
 
   useEffect(() => {
-    api("")
-      .then((rows) => { setNeedsKey(false); setItems(Array.isArray(rows) ? rows.map(fromApi) : []); })
+    api("auth").then(setUser).catch(() => setUser(null));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    Promise.all([api("semesters"), api("assignments")])
+      .then(([sems, rows]) => {
+        setSemesters(sems);
+        setSemesterId(sems.at(-1)?.id ?? null);
+        setItems(rows.map(fromApi));
+      })
       .catch(handleError);
-  }, [api, handleError]);
+  }, [user, handleError]);
+
+  const current = semesters.find((s) => s.id === semesterId);
+  const courses = useMemo(() => sortRainbow(current?.courses || []), [current]);
+  const semesterItems = useMemo(() => items.filter((a) => a.semester_id === semesterId), [items, semesterId]);
 
   const createAssignment = async (data) => {
     const title = (data.title || "").trim();
     if (!title) return undefined;
     try {
-      const item = fromApi(await api("", { method: "POST", body: JSON.stringify(toApi({ ...data, title })) }));
+      const body = toApi({ ...data, title, semester_id: semesterId });
+      const item = fromApi(await api("assignments", { method: "POST", body }));
       setItems((prev) => [item, ...prev]);
       return item;
     } catch (err) {
@@ -95,7 +103,7 @@ export default function App() {
     }));
     try {
       // Only the changed fields are sent, so a stale copy can't overwrite newer data
-      const updated = await api(`/${id}`, { method: "PUT", body: JSON.stringify(toApi(patch)) });
+      const updated = await api(`assignments/${id}`, { method: "PUT", body: toApi(patch) });
       setItems((prev) => prev.map((a) => (a.id === id ? fromApi(updated) : a)));
     } catch (err) {
       handleError(err);
@@ -105,49 +113,96 @@ export default function App() {
   const deleteAssignment = async (id) => {
     setItems((prev) => prev.filter((a) => a.id !== id));
     try {
-      await api(`/${id}`, { method: "DELETE" });
+      await api(`assignments/${id}`, { method: "DELETE" });
     } catch (err) {
       handleError(err);
     }
   };
 
-  if (needsKey) {
-    return (
-      <form
-        className="h-screen flex items-center justify-center"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const value = new FormData(e.currentTarget).get("key") || "";
-          saveKey(value);
-          setKey(value);
-        }}
-      >
-        <input
-          name="key"
-          type="password"
-          autoFocus
-          placeholder="password"
-          className="text-sm border border-gray-700 rounded px-3 py-2 bg-gray-800 text-gray-100 placeholder-gray-500"
-        />
-      </form>
-    );
-  }
+  const setCourses = (semId, fn) =>
+    setSemesters((prev) => prev.map((s) => (s.id === semId ? { ...s, courses: fn(s.courses) } : s)));
+
+  const addCourse = async ({ name, color }) => {
+    const semId = semesterId;
+    try {
+      const course = await api("courses", { method: "POST", body: { semester_id: semId, name, color } });
+      setCourses(semId, (list) => [...list, course]);
+    } catch (err) {
+      handleError(err);
+    }
+  };
+
+  const updateCourse = async (id, patch) => {
+    const semId = semesterId;
+    const old = current?.courses.find((c) => c.id === id);
+    if (!old) return;
+    setCourses(semId, (list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    if (patch.name && patch.name !== old.name) {
+      setItems((prev) => prev.map((a) => (a.semester_id === semId && a.class === old.name ? { ...a, class: patch.name } : a)));
+    }
+    try {
+      await api(`courses/${id}`, { method: "PUT", body: patch });
+    } catch (err) {
+      handleError(err);
+    }
+  };
+
+  // Starts a new, empty semester; the old courses and assignments stay in the archive
+  const clearCourses = async () => {
+    try {
+      const sem = await api("semesters", { method: "POST" });
+      setSemesters((prev) => [...prev, sem]);
+      setSemesterId(sem.id);
+      setViewDate(getWeekStart(new Date()));
+    } catch (err) {
+      handleError(err);
+    }
+  };
+
+  const selectSemester = (id) => {
+    setSemesterId(id);
+    setViewDate(lastFourWeeks(items.filter((a) => a.semester_id === id)));
+    setView("calendar");
+  };
+
+  const signOut = async () => {
+    try { await api("auth", { method: "POST", body: { action: "logout" } }); } catch { /* signed out anyway */ }
+    setUser(null);
+    setSemesters([]);
+    setItems([]);
+    setView("calendar");
+  };
+
+  if (user === undefined) return null;
+  if (!user) return <Login onSignedIn={setUser} />;
 
   return (
-    <div className="h-screen p-4 flex flex-col gap-2">
+    <div className="h-[100dvh] p-2 md:p-4 flex flex-col gap-2">
       {error ? (
         <div className="text-xs text-red-400 flex items-center gap-2">
           {error}
-          <button type="button" onClick={() => setError("")} className="text-gray-500 hover:text-gray-300">×</button>
+          <button type="button" onClick={() => setError("")} className="text-gray-500 hover:text-gray-300 px-2">×</button>
         </div>
       ) : null}
       <div className="flex-1 min-h-0">
-        <Calendar
-          assignments={items}
-          onAdd={createAssignment}
-          onUpdate={updateAssignment}
-          onDelete={deleteAssignment}
-        />
+        {view === "archive" ? (
+          <Archive semesters={semesters} currentId={semesterId} onBack={() => setView("calendar")} onSelect={selectSemester} />
+        ) : (
+          <Calendar
+            assignments={semesterItems}
+            courses={courses}
+            viewDate={viewDate}
+            onViewDateChange={setViewDate}
+            onAdd={createAssignment}
+            onUpdate={updateAssignment}
+            onDelete={deleteAssignment}
+            onAddCourse={addCourse}
+            onUpdateCourse={updateCourse}
+            onClearCourses={clearCourses}
+            onViewArchive={() => setView("archive")}
+            onSignOut={signOut}
+          />
+        )}
       </div>
     </div>
   );
