@@ -69,6 +69,7 @@ const SCHEMA = [
      subtasks text,
      created_at timestamp not null default ${NOW},
      updated_at timestamp not null default ${NOW})`,
+  `alter table course add column if not exists active boolean not null default true`,
   `alter table assignment add column if not exists semester_id int references semester(id) on delete cascade`,
   `alter table assignment alter column created_at set default ${NOW}`,
   `alter table assignment alter column updated_at set default ${NOW}`,

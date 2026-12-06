@@ -20,6 +20,12 @@ A lean version of the productivity app with only the assignments calendar. It's 
    node scripts/claim.mjs <username> --apply   # move them into that account's current semester
    ```
 
+5. **Spring 2026 courses.** `npm run migrate` dropped them; this puts them back from its backup as Semester 1 (hidden until you check them in "view all courses"):
+   ```sh
+   node scripts/restore-spring.mjs <username>           # preview
+   node scripts/restore-spring.mjs <username> --apply
+   ```
+
 ## Local dev
 
 ```sh

@@ -37,19 +37,9 @@ function toApi(patch) {
   return out;
 }
 
-// Grid start that puts the semester's last assignment in the bottom row
-function lastFourWeeks(items) {
-  const last = items.map((a) => a.due_date).filter(Boolean).sort().pop();
-  if (!last) return getWeekStart(new Date());
-  const start = getWeekStart(new Date(`${last}T00:00:00`));
-  start.setDate(start.getDate() - 21);
-  return start;
-}
-
 export default function App() {
   const [user, setUser] = useState(undefined); // undefined while checking, null when signed out
   const [semesters, setSemesters] = useState([]);
-  const [semesterId, setSemesterId] = useState(null);
   const [items, setItems] = useState([]);
   const [view, setView] = useState("calendar");
   const [viewDate, setViewDate] = useState(() => getWeekStart(new Date()));
@@ -70,21 +60,29 @@ export default function App() {
     Promise.all([api("semesters"), api("assignments")])
       .then(([sems, rows]) => {
         setSemesters(sems);
-        setSemesterId(sems.at(-1)?.id ?? null);
         setItems(rows.map(fromApi));
       })
       .catch(handleError);
   }, [user, handleError]);
 
-  const current = semesters.find((s) => s.id === semesterId);
-  const courses = useMemo(() => sortRainbow(current?.courses || []), [current]);
-  const semesterItems = useMemo(() => items.filter((a) => a.semester_id === semesterId), [items, semesterId]);
+  // New courses go into the latest semester. The calendar shows every active course, from any semester,
+  // and the assignments filed under it (an assignment belongs to a course by semester + course name).
+  const latestId = semesters.at(-1)?.id ?? null;
+  const courses = useMemo(
+    () => sortRainbow(semesters.flatMap((s) => s.courses.filter((c) => c.active).map((c) => ({ ...c, semester_id: s.id })))),
+    [semesters]
+  );
+  const shownItems = useMemo(() => {
+    const keys = new Set(courses.map((c) => `${c.semester_id}|${c.name}`));
+    return items.filter((a) => keys.has(`${a.semester_id}|${a.class}`));
+  }, [items, courses]);
+  const semesterOf = (name) => courses.find((c) => c.name === name)?.semester_id ?? latestId;
 
   const createAssignment = async (data) => {
     const title = (data.title || "").trim();
     if (!title) return undefined;
     try {
-      const body = toApi({ ...data, title, semester_id: semesterId });
+      const body = toApi({ ...data, title, semester_id: semesterOf(data.class) });
       const item = fromApi(await api("assignments", { method: "POST", body }));
       setItems((prev) => [item, ...prev]);
       return item;
@@ -95,6 +93,8 @@ export default function App() {
   };
 
   const updateAssignment = async (id, patch) => {
+    // Moving to a course from another semester moves the assignment to that semester
+    if ("class" in patch) patch = { ...patch, semester_id: semesterOf(patch.class) };
     // Optimistic; finished work is never starred (the server enforces the same)
     setItems((prev) => prev.map((a) => {
       if (a.id !== id) return a;
@@ -122,8 +122,16 @@ export default function App() {
   const setCourses = (semId, fn) =>
     setSemesters((prev) => prev.map((s) => (s.id === semId ? { ...s, courses: fn(s.courses) } : s)));
 
+  const findCourse = (id) => {
+    for (const s of semesters) {
+      const c = s.courses.find((x) => x.id === id);
+      if (c) return { semId: s.id, course: c };
+    }
+    return null;
+  };
+
   const addCourse = async ({ name, color }) => {
-    const semId = semesterId;
+    const semId = latestId;
     try {
       const course = await api("courses", { method: "POST", body: { semester_id: semId, name, color } });
       setCourses(semId, (list) => [...list, course]);
@@ -132,10 +140,11 @@ export default function App() {
     }
   };
 
+  // Saved one course at a time; works for any semester's course
   const updateCourse = async (id, patch) => {
-    const semId = semesterId;
-    const old = current?.courses.find((c) => c.id === id);
-    if (!old) return;
+    const found = findCourse(id);
+    if (!found) return;
+    const { semId, course: old } = found;
     setCourses(semId, (list) => list.map((c) => (c.id === id ? { ...c, ...patch } : c)));
     if (patch.name && patch.name !== old.name) {
       setItems((prev) => prev.map((a) => (a.semester_id === semId && a.class === old.name ? { ...a, class: patch.name } : a)));
@@ -147,21 +156,24 @@ export default function App() {
     }
   };
 
-  // Starts a new, empty semester; the old courses and assignments stay in the archive
+  // Starts a new, empty semester and takes every course off the calendar; they all stay in "all courses"
   const clearCourses = async () => {
     try {
       const sem = await api("semesters", { method: "POST" });
-      setSemesters((prev) => [...prev, sem]);
-      setSemesterId(sem.id);
+      setSemesters((prev) => [...prev.map((s) => ({ ...s, courses: s.courses.map((c) => ({ ...c, active: false })) })), sem]);
       setViewDate(getWeekStart(new Date()));
     } catch (err) {
       handleError(err);
     }
   };
 
-  const selectSemester = (id) => {
-    setSemesterId(id);
-    setViewDate(lastFourWeeks(items.filter((a) => a.semester_id === id)));
+  // From "all courses": save only the courses whose checkmark changed
+  const setActiveCourses = (activeIds) => {
+    for (const s of semesters) {
+      for (const c of s.courses) {
+        if (c.active !== activeIds.has(c.id)) updateCourse(c.id, { active: activeIds.has(c.id) });
+      }
+    }
     setView("calendar");
   };
 
@@ -186,10 +198,10 @@ export default function App() {
       ) : null}
       <div className="flex-1 min-h-0">
         {view === "archive" ? (
-          <Archive semesters={semesters} currentId={semesterId} onBack={() => setView("calendar")} onSelect={selectSemester} />
+          <Archive semesters={semesters} onBack={() => setView("calendar")} onDone={setActiveCourses} />
         ) : (
           <Calendar
-            assignments={semesterItems}
+            assignments={shownItems}
             courses={courses}
             viewDate={viewDate}
             onViewDateChange={setViewDate}

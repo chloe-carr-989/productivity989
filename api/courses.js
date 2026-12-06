@@ -1,5 +1,6 @@
 // /api/courses       POST { semester_id, name, color }
-// /api/courses/:id   PUT { name?, color? }  (renaming also renames that course on its semester's assignments)
+// /api/courses/:id   PUT { name?, color?, active? }  (active = shown on the calendar)
+//                    (renaming also renames that course on its semester's assignments)
 import { HttpError, NOW, route, str } from "./_lib/server.js";
 
 const PRESET_COUNT = 15;
@@ -21,7 +22,7 @@ export default route(async ({ req, sql, user, body, id }) => {
     const rows = await sql.query(
       `insert into course (semester_id, name, color)
        select $1::int, $2::text, $3::int where exists (select 1 from semester where id = $1::int and user_id = $4)
-       returning id, name, color`,
+       returning id, name, color, active`,
       [Number(body.semester_id) || 0, parseName(body.name), parseColor(body.color ?? 0), user.id]
     );
     return rows.length ? [201, rows[0]] : [404, { error: "semester not found" }];
@@ -30,6 +31,7 @@ export default route(async ({ req, sql, user, body, id }) => {
   if (id !== null && req.method === "PUT") {
     const name = "name" in body ? parseName(body.name) : null;
     const color = "color" in body ? parseColor(body.color) : null;
+    const active = "active" in body ? Boolean(body.active) : null;
     // The first statement still sees the old course name.
     const results = await sql.transaction((tx) => [
       tx.query(
@@ -40,10 +42,11 @@ export default route(async ({ req, sql, user, body, id }) => {
         [name, id, user.id]
       ),
       tx.query(
-        `update course c set name = coalesce($1::text, c.name), color = coalesce($2::int, c.color)
+        `update course c set name = coalesce($1::text, c.name), color = coalesce($2::int, c.color),
+                           active = coalesce($5::boolean, c.active)
            from semester s where c.id = $3 and s.id = c.semester_id and s.user_id = $4
-         returning c.id, c.name, c.color`,
-        [name, color, id, user.id]
+         returning c.id, c.name, c.color, c.active`,
+        [name, color, id, user.id, active]
       ),
     ]);
     const row = results[1][0];

@@ -557,6 +557,14 @@ function KebabIcon() {
   );
 }
 
+function CheckIcon() {
+  return (
+    <svg viewBox="0 0 16 16" className="w-5 h-5 md:w-4 md:h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3.5 8.5l3 3 6-7" />
+    </svg>
+  );
+}
+
 function ConfirmDialog({ title, subtitle, confirmLabel, onCancel, onConfirm }) {
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onCancel(); };
@@ -594,17 +602,28 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   const [confirmClear, setConfirmClear] = useState(false);
   const rootRef = useRef(null);
 
-  // Clicks outside close the menu and the preset picker
+  const stopEditing = () => {
+    // Blurring first saves a rename in progress
+    if (rootRef.current?.contains(document.activeElement)) document.activeElement.blur();
+    setEditing(false);
+    setRenamingId(null);
+    setPickerId(null);
+  };
+
+  // Clicks outside close the menu and the preset picker; clicks outside the course list end edit mode.
+  // Capture phase, because the sidebar stops mousedown from bubbling.
   useEffect(() => {
-    if (!menuOpen && pickerId == null) return undefined;
+    if (!menuOpen && pickerId == null && !editing) return undefined;
     const onDown = (e) => {
-      if (e.target instanceof Element && e.target.closest("[data-legend-pop]")) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (el?.closest("[data-legend-pop]")) return;
       setMenuOpen(false);
       setPickerId(null);
+      if (editing && !rootRef.current?.contains(el)) stopEditing();
     };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [menuOpen, pickerId]);
+    document.addEventListener("mousedown", onDown, true);
+    return () => document.removeEventListener("mousedown", onDown, true);
+  }); // re-subscribes each render so stopEditing sees current state
 
   const nameTaken = (name, exceptId) =>
     courses.some((c) => c.id !== exceptId && c.name.toLowerCase() === name.toLowerCase());
@@ -633,7 +652,8 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   const menuItem = (label, fn, extra = "") => (
     <button type="button" className={`${MENU_ITEM} ${extra}`} onClick={() => { setMenuOpen(false); fn(); }}>{label}</button>
   );
-  const inputCls = "flex-1 min-w-0 text-base md:text-sm border border-gray-600 rounded px-1.5 py-1 md:py-0 bg-gray-800 text-gray-100";
+  // Fixed height so swapping the name for an input doesn't move anything
+  const inputCls = "flex-1 min-w-0 h-7 md:h-5 text-base md:text-sm leading-none border border-gray-600 rounded px-1.5 py-0 bg-gray-800 text-gray-100";
 
   return (
     <div ref={rootRef} className="relative pr-10 md:pr-7">
@@ -646,14 +666,14 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
             const renaming = isDraft || renamingId === c.id;
             const canEdit = editing || isDraft;
             return (
-              <div key={c.id} className="relative flex items-center gap-2 md:gap-1.5 min-w-0 min-h-[2rem] md:min-h-0">
+              <div key={c.id} className="relative flex items-center gap-2 md:gap-1.5 min-w-0 h-8 md:h-5">
                 <button
                   type="button"
                   disabled={!canEdit}
                   data-legend-pop
                   onMouseDown={(e) => { if (isDraft) e.preventDefault(); }} // keep the new row's input focused
                   onClick={() => setPickerId((p) => (p === c.id ? null : c.id))}
-                  className={`flex-shrink-0 rounded-full flex items-center justify-center ${canEdit ? "w-6 h-6 md:w-4 md:h-4 ring-1 ring-gray-600 hover:ring-gray-400" : "w-2 h-2 cursor-default"}`}
+                  className={`flex-shrink-0 w-6 h-6 md:w-4 md:h-4 rounded-full flex items-center justify-center ring-1 ${canEdit ? "ring-gray-600 hover:ring-gray-400" : "ring-transparent cursor-default"}`}
                   title={canEdit ? "change color" : undefined}
                 >
                   <span className="inline-block w-2 h-2 rounded-full" style={{ background: presetHex(c.color) }} />
@@ -677,11 +697,21 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
                   />
                 ) : (
                   <span
-                    className={`text-sm text-gray-500 dark:text-gray-400 truncate ${editing ? "cursor-text underline decoration-dotted decoration-gray-600 underline-offset-4 hover:text-gray-200" : ""}`}
+                    className={`flex-1 min-w-0 text-sm text-gray-500 dark:text-gray-400 truncate ${editing ? "cursor-text underline decoration-dotted decoration-gray-600 underline-offset-4 hover:text-gray-200" : ""}`}
                     onClick={editing ? () => { setNameDraft(c.name); setRenamingId(c.id); } : undefined}
                   >
                     {c.name}
                   </span>
+                )}
+                {editing && !isDraft && (
+                  <button
+                    type="button"
+                    onClick={() => { if (renamingId === c.id) setRenamingId(null); onUpdate(c.id, { active: false }); }}
+                    className="flex-shrink-0 w-8 h-8 md:w-5 md:h-5 -mr-1 flex items-center justify-center rounded text-gray-500 hover:text-gray-100 hover:bg-gray-800"
+                    title="hide from calendar (stays in all courses)"
+                  >
+                    ×
+                  </button>
                 )}
                 {pickerId === c.id && (
                   <div
@@ -708,22 +738,15 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
         </div>
       )}
 
-      {editing && (
-        <button type="button" onClick={() => { setEditing(false); setRenamingId(null); setPickerId(null); }}
-          className={`${BTN_SMALL} mt-2`}>
-          done editing
-        </button>
-      )}
-
-      {/* ⋮ sits in the first row's line, so it takes no vertical space */}
+      {/* ⋮ (✓ while editing) sits in the first row's line, so it takes no vertical space */}
       <button
         type="button"
         data-legend-pop
-        onClick={() => setMenuOpen((v) => !v)}
+        onClick={() => (editing ? stopEditing() : setMenuOpen((v) => !v))}
         className="absolute right-0 top-0 w-9 h-9 md:w-6 md:h-6 -mt-0.5 md:-mt-1 flex items-center justify-center rounded text-gray-400 hover:text-gray-100 hover:bg-gray-800"
-        title="courses"
+        title={editing ? "done editing" : "courses"}
       >
-        <KebabIcon />
+        {editing ? <CheckIcon /> : <KebabIcon />}
       </button>
       {menuOpen && (
         <div
@@ -734,9 +757,9 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
             setRenamingId(null);
             setDraft({ name: "", color: nextColor(courses) });
           })}
-          {menuItem(editing ? "stop editing" : "edit courses", () => { setEditing((v) => !v); setRenamingId(null); })}
+          {menuItem("edit courses", () => { setEditing(true); setRenamingId(null); })}
           {menuItem("clear courses", () => setConfirmClear(true))}
-          {menuItem("view archive", onArchive)}
+          {menuItem("view all courses", onArchive)}
           <div className="my-1 border-t border-gray-800" />
           {menuItem("sign out", onSignOut, "text-gray-400")}
         </div>
@@ -745,7 +768,7 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
       {confirmClear && (
         <ConfirmDialog
           title="Are you sure you want to clear all courses?"
-          subtitle="Courses and assignments will be saved to archive."
+          subtitle="They'll stay in all courses, with their assignments."
           confirmLabel="Clear"
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => { setConfirmClear(false); setEditing(false); onClear(); }}
@@ -1046,7 +1069,7 @@ export default function Calendar({
 
   return (
     <CourseCtx.Provider value={courseCtx}>
-    <div ref={rootRef} className="relative rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-hidden flex h-full">
+    <div ref={rootRef} className="relative md:rounded-lg md:border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 overflow-hidden flex h-full">
 
       {/* Calendar column. Right-clicking anywhere here opens the menu; cells add their date. */}
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden" onContextMenu={(e) => openContextMenu(e)}>
@@ -1193,15 +1216,18 @@ export default function Calendar({
                         title={a.preview ? `preset ${a.color + 1}: ${a.title}` : `${a.title || "(untitled)"} · ${a.class} · ${a.length}`}
                       >
                         <div className="flex items-center gap-1">
-                          {a.starred ? <StarIcon /> : <span className="inline-block w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: colors.dot }} />}
-                          <span className="text-[11px] leading-none truncate flex-1" style={{ color: colors.label }}>
-                            {a.title || "(untitled)"}
-                          </span>
-                          {a.due_time && (
-                            <span className="text-[10px] leading-none opacity-60 flex-shrink-0" style={{ color: colors.label }}>
-                              {fmtTime(a.due_time)}
+                          {a.starred ? <StarIcon /> : <span className="hidden md:inline-block w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: colors.dot }} />}
+                          {/* Phones: the name gets the full width; a time that doesn't fit after it wraps out of view */}
+                          <div className="flex-1 min-w-0 flex flex-wrap md:flex-nowrap items-center content-start gap-x-1 h-[11px] md:h-auto overflow-hidden md:overflow-visible">
+                            <span className="text-[11px] leading-none truncate max-w-full md:flex-1" style={{ color: colors.label }}>
+                              {a.title || "(untitled)"}
                             </span>
-                          )}
+                            {a.due_time && (
+                              <span className="text-[10px] leading-none opacity-60 flex-shrink-0 whitespace-nowrap" style={{ color: colors.label }}>
+                                {fmtTime(a.due_time)}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </button>
                     );
@@ -1222,7 +1248,7 @@ export default function Calendar({
                       }}
                     >
                       <div className="flex items-center gap-1">
-                        {draggedAssignment.starred ? <StarIcon /> : <span className="inline-block w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: ghostColors.dot }} />}
+                        {draggedAssignment.starred ? <StarIcon /> : <span className="hidden md:inline-block w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: ghostColors.dot }} />}
                         <span className="text-[11px] leading-none truncate flex-1" style={{ color: ghostColors.label }}>
                           {draggedAssignment.title || "(untitled)"}
                         </span>
