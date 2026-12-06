@@ -18,11 +18,6 @@ export const PRESETS = [
   { name: "slate", hex: "#94a3b8" },
 ];
 
-// Temporary: shows every preset as a fake event on Dec 24-26 so the palette can be judged in place.
-// Set to false (or delete it and its use in Calendar.jsx) once the colors are settled.
-export const PRESET_PREVIEW = true;
-export const PRESET_PREVIEW_DAYS = ["2026-12-24", "2026-12-25", "2026-12-26"];
-
 const GRAY = "#6b7280";
 
 export function presetHex(color) {

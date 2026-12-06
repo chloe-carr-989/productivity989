@@ -1,5 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { PRESETS, PRESET_PREVIEW, PRESET_PREVIEW_DAYS, colorStyles, nextColor, presetHex, sortRainbow } from "./colors";
+import DatePicker from "./DatePicker";
+import Icon from "./Icon";
+import { colorStyles, nextColor, presetHex, sortRainbow } from "./colors";
+import { ColorDot, ColorMenu, MENU_ITEM, NAME_EDITABLE, NAME_INPUT } from "./courseEdit";
 import { createTaskId, cycleTaskState, taskState } from "./tasks";
 
 const STATUSES = ["not started", "just started", "almost done", "done"];
@@ -15,6 +18,7 @@ const DRAFT_ID = "__draft_new_assignment__";
 // How far (px) outside an assignment chip a click still selects it
 const CHIP_MISCLICK_PX = 6;
 const MENU_W = 160; // w-40
+const SWIPE_PX = 50; // shortest sideways swipe that changes the month
 
 // Mobile sizes first, desktop (md:) after: touch targets need the extra room
 const INPUT_CLS =
@@ -25,10 +29,9 @@ const BTN_SMALL =
   "text-sm md:text-xs px-2.5 py-1.5 md:px-1.5 md:py-0.5 rounded border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors flex-shrink-0";
 const BTN_DONE_OFF =
   "text-sm md:text-xs px-2.5 py-1.5 md:px-1.5 md:py-0.5 rounded border border-gray-200 dark:border-gray-700 text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-gray-800/60 flex-shrink-0";
-const DRAG_CLS = "text-gray-300 dark:text-gray-600 text-base md:text-xs flex-shrink-0 cursor-grab active:cursor-grabbing select-none";
+const DRAG_CLS = "w-5 h-5 md:w-4 md:h-4 -mx-1 text-gray-300 dark:text-gray-600 cursor-grab active:cursor-grabbing";
 const ROW_CLS = "flex items-center gap-2 md:gap-1.5 group min-w-0 py-0.5 md:py-0";
-const DEL_BTN = "text-gray-400 dark:text-gray-600 hover:text-red-400 dark:hover:text-red-400 text-lg md:text-xs px-1 md:px-0 flex-shrink-0 md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 md:group-hover:opacity-100 leading-none";
-const MENU_ITEM = "w-full px-3 py-2.5 md:py-1.5 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800";
+const DEL_BTN = "flex text-gray-400 dark:text-gray-600 hover:text-red-400 dark:hover:text-red-400 px-1 md:px-0 flex-shrink-0 md:[@media(hover:hover)_and_(pointer:fine)]:opacity-0 md:group-hover:opacity-100 leading-none";
 
 // The selected semester's courses, rainbow-sorted, and a name -> color-styles lookup
 const CourseCtx = createContext({ courses: [], colorOf: () => colorStyles(-1) });
@@ -161,7 +164,7 @@ function TaskList({ tasks, editing, onChange }) {
           className={`${ROW_CLS} ${drag.dragIdx === i ? "opacity-40" : ""}`}
           {...(editing && renamingId !== t.id ? drag.getProps(i) : {})}
         >
-          {editing && <span className={DRAG_CLS}>⠿</span>}
+          {editing && <Icon name="drag" className={DRAG_CLS} />}
           <TaskCheckbox task={t} onCycle={() => onChange(tasks.map((x) => (x.id === t.id ? cycleTaskState(x) : x)))} />
           {renamingId === t.id ? (
             <input
@@ -184,7 +187,9 @@ function TaskList({ tasks, editing, onChange }) {
             </span>
           )}
           {editing && renamingId !== t.id && (
-            <button type="button" onClick={() => onChange(tasks.filter((x) => x.id !== t.id))} className={DEL_BTN}>×</button>
+            <button type="button" onClick={() => onChange(tasks.filter((x) => x.id !== t.id))} className={DEL_BTN} title="delete task">
+              <Icon name="x" className="w-5 h-5 md:w-3.5 md:h-3.5" />
+            </button>
           )}
         </div>
       ))}
@@ -193,7 +198,7 @@ function TaskList({ tasks, editing, onChange }) {
 }
 
 function StarIcon() {
-  return <span className="inline-flex items-center justify-center text-[10px] leading-none text-white flex-shrink-0 w-2 h-2">★</span>;
+  return <Icon name="star" className="w-2.5 h-2.5 text-white" />;
 }
 
 function ClassHeading({ name, children }) {
@@ -348,7 +353,9 @@ function AddPanel({ onAdd, onUpdate, onDelete, onClose, initialDueDate = "", ini
       className="p-3 flex flex-col gap-2 flex-1 overflow-y-auto"
     >
       <ClassHeading name={form.class}>
-        <button type="button" onClick={onClose} className={BTN_ICON + " text-sm flex-shrink-0"} title="close"><span className="-translate-y-px inline-block">×</span></button>
+        <button type="button" onClick={onClose} className={BTN_ICON + " flex-shrink-0"} title="close">
+          <Icon name="x" className="w-7 h-7 md:w-4 md:h-4" />
+        </button>
       </ClassHeading>
       <input className={INPUT_CLS} placeholder="title" value={form.title} onChange={set("title")} autoFocus />
       <AssignmentFields values={form} set={set} />
@@ -462,7 +469,9 @@ function DetailPanel({ a, onUpdate, onDelete, onClose, onDraftChange }) {
   return (
     <div className="p-3 space-y-3 flex-1 overflow-y-auto">
       <ClassHeading name={a.class}>
-        <button type="button" onClick={onClose} className={BTN_ICON + " text-sm flex-shrink-0"} title="close"><span className="-translate-y-px inline-block">×</span></button>
+        <button type="button" onClick={onClose} className={BTN_ICON + " flex-shrink-0"} title="close">
+          <Icon name="x" className="w-7 h-7 md:w-4 md:h-4" />
+        </button>
       </ClassHeading>
       <div className="flex items-start gap-1.5">
         <div className="text-sm font-medium text-gray-900 dark:text-gray-100 leading-snug flex-1 min-w-0">
@@ -503,7 +512,7 @@ function DetailPanel({ a, onUpdate, onDelete, onClose, onDraftChange }) {
               className="h-8 w-8 md:h-5 md:w-5 flex items-center justify-center rounded border border-gray-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
               title="add task"
             >
-              +
+              <Icon name="plus" className="w-5 h-5 md:w-3.5 md:h-3.5" />
             </button>
             {tasks.length > 0 && (
               <button
@@ -537,31 +546,6 @@ function DetailPanel({ a, onUpdate, onDelete, onClose, onDraftChange }) {
         ) : null}
       </div>
     </div>
-  );
-}
-
-function ResetIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="w-4 h-4 md:w-3.5 md:h-3.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M3 12a9 9 0 1 0 2.6-6.4" />
-      <path d="M3 4v5h5" />
-    </svg>
-  );
-}
-
-function KebabIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="w-5 h-5 md:w-4 md:h-4" fill="currentColor" aria-hidden>
-      <circle cx="12" cy="5" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="12" cy="19" r="1.8" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg viewBox="0 0 16 16" className="w-5 h-5 md:w-4 md:h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M3.5 8.5l3 3 6-7" />
-    </svg>
   );
 }
 
@@ -649,39 +633,38 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   };
 
   const rows = sortRainbow(draft ? [...courses, { id: "draft", name: draft.name, color: draft.color }] : courses);
+  // Phones: rainbow order runs down each column, then across. Editing needs room for the input and x, so fewer columns.
+  const cols = editing || draft ? 2 : 3;
+  const phoneGrid = {
+    gridTemplateRows: `repeat(${Math.ceil(rows.length / cols)}, auto)`,
+    gridTemplateColumns: `repeat(${cols}, minmax(0, ${cols === 2 ? "1fr" : "auto"}))`,
+  };
   const menuItem = (label, fn, extra = "") => (
     <button type="button" className={`${MENU_ITEM} ${extra}`} onClick={() => { setMenuOpen(false); fn(); }}>{label}</button>
   );
-  // Fixed height so swapping the name for an input doesn't move anything
-  const inputCls = "flex-1 min-w-0 h-7 md:h-5 text-base md:text-sm leading-none border border-gray-600 rounded px-1.5 py-0 bg-gray-800 text-gray-100";
 
   return (
     <div ref={rootRef} className="relative pr-10 md:pr-7">
       {rows.length === 0 ? (
         <p className="text-sm text-gray-500 py-1.5 md:py-0">no courses</p>
       ) : (
-        <div className="flex flex-wrap md:flex-col gap-x-4 gap-y-1 md:gap-y-1.5">
+        <div className={popUp ? "grid grid-flow-col gap-x-2 gap-y-1" : "flex flex-col gap-y-1.5"} style={popUp ? phoneGrid : undefined}>
           {rows.map((c) => {
             const isDraft = c.id === "draft";
             const renaming = isDraft || renamingId === c.id;
             const canEdit = editing || isDraft;
             return (
               <div key={c.id} className="relative flex items-center gap-2 md:gap-1.5 min-w-0 h-8 md:h-5">
-                <button
-                  type="button"
-                  disabled={!canEdit}
-                  data-legend-pop
+                <ColorDot
+                  color={c.color}
+                  editable={canEdit}
                   onMouseDown={(e) => { if (isDraft) e.preventDefault(); }} // keep the new row's input focused
                   onClick={() => setPickerId((p) => (p === c.id ? null : c.id))}
-                  className={`flex-shrink-0 w-6 h-6 md:w-4 md:h-4 rounded-full flex items-center justify-center ring-1 ${canEdit ? "ring-gray-600 hover:ring-gray-400" : "ring-transparent cursor-default"}`}
-                  title={canEdit ? "change color" : undefined}
-                >
-                  <span className="inline-block w-2 h-2 rounded-full" style={{ background: presetHex(c.color) }} />
-                </button>
+                />
                 {renaming ? (
                   <input
                     autoFocus
-                    className={inputCls}
+                    className={NAME_INPUT}
                     placeholder="course name"
                     value={isDraft ? draft.name : nameDraft}
                     onChange={(e) => (isDraft ? setDraft((d) => ({ ...d, name: e.target.value })) : setNameDraft(e.target.value))}
@@ -697,7 +680,7 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
                   />
                 ) : (
                   <span
-                    className={`flex-1 min-w-0 text-sm text-gray-500 dark:text-gray-400 truncate ${editing ? "cursor-text underline decoration-dotted decoration-gray-600 underline-offset-4 hover:text-gray-200" : ""}`}
+                    className={`flex-1 min-w-0 text-sm text-gray-500 dark:text-gray-400 truncate ${editing ? NAME_EDITABLE : ""}`}
                     onClick={editing ? () => { setNameDraft(c.name); setRenamingId(c.id); } : undefined}
                   >
                     {c.name}
@@ -710,28 +693,10 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
                     className="flex-shrink-0 w-8 h-8 md:w-5 md:h-5 -mr-1 flex items-center justify-center rounded text-gray-500 hover:text-gray-100 hover:bg-gray-800"
                     title="hide from calendar (stays in all courses)"
                   >
-                    ×
+                    <Icon name="x" className="w-5 h-5 md:w-3.5 md:h-3.5" />
                   </button>
                 )}
-                {pickerId === c.id && (
-                  <div
-                    data-legend-pop
-                    className={`absolute z-[110] left-0 ${popUp ? "bottom-full mb-1" : "top-full mt-1"} w-44 max-h-72 overflow-y-auto rounded-md border border-gray-700 bg-gray-900 shadow-lg py-1`}
-                  >
-                    {PRESETS.map((p, i) => (
-                      <button
-                        key={p.name}
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()} // keep a new row's input focused
-                        onClick={() => pickColor(i)}
-                        className={`${MENU_ITEM} flex items-center gap-2 ${i === c.color ? "bg-gray-800" : ""}`}
-                      >
-                        <span className="inline-block w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ background: p.hex }} />
-                        {p.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {pickerId === c.id && <ColorMenu color={c.color} onPick={pickColor} up={popUp} />}
               </div>
             );
           })}
@@ -746,7 +711,7 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
         className={`absolute right-0 bottom-0 md:bottom-auto md:top-0 w-9 h-9 md:w-6 md:h-6 -mb-0.5 md:mb-0 md:-mt-1 flex items-center justify-center rounded hover:text-gray-100 hover:bg-gray-800 ${menuOpen ? "text-gray-100 bg-gray-800" : "text-gray-400"}`}
         title={editing ? "done editing" : "courses"}
       >
-        {editing ? <CheckIcon /> : <KebabIcon />}
+        <Icon name={editing ? "check" : "menu"} className="w-5 h-5 md:w-4 md:h-4" />
       </button>
       {menuOpen && (
         <div
@@ -778,14 +743,6 @@ function Legend({ courses, onAdd, onUpdate, onClear, onArchive, onSignOut, popUp
   );
 }
 
-// Fake events showing each color preset (see PRESET_PREVIEW in colors.js)
-const PREVIEW_ITEMS = PRESET_PREVIEW
-  ? PRESETS.map((p, i) => ({
-      id: `preview-${i}`, preview: true, color: i, title: p.name, class: "",
-      status: "not started", length: "long", due_date: PRESET_PREVIEW_DAYS[Math.floor(i / 5)],
-    }))
-  : [];
-
 export default function Calendar({
   assignments, courses, viewDate, onViewDateChange, onAdd, onUpdate, onDelete,
   onAddCourse, onUpdateCourse, onClearCourses, onViewArchive, onSignOut,
@@ -797,6 +754,8 @@ export default function Calendar({
   const [selectedId, setSelectedId] = useState(null);
   const [contextMenu, setContextMenu] = useState(null); // { x, y, date, assignment, flipSub, subUp, subOpen }
   const [draftAssignment, setDraftAssignment] = useState(null);
+  const [pickingDate, setPickingDate] = useState(false);
+  const swipeRef = useRef(null); // { x, y } where a one-finger touch started
   const rootRef = useRef(null);
   const panelRef = useRef(null);
   const menuRef = useRef(null);
@@ -807,7 +766,7 @@ export default function Calendar({
     const byName = new Map(courses.map((c) => [c.name, c.color]));
     return { courses, colorOf: (name) => colorStyles(byName.has(name) ? byName.get(name) : -1) };
   }, [courses]);
-  const colorsFor = (a) => (a.preview ? colorStyles(a.color) : courseCtx.colorOf(a.class));
+  const colorsFor = (a) => courseCtx.colorOf(a.class);
   const submenuH = Math.max(1, courses.length) * (isDesktop ? 32 : 44) + 8;
 
   // Drag state — only the selected assignment can be dragged
@@ -844,7 +803,7 @@ export default function Calendar({
       x: Math.max(8, rect ? e.clientX - rect.left : e.clientX),
       y: Math.max(8, rect ? e.clientY - rect.top : e.clientY),
       date,
-      assignment: assignment?.preview ? null : assignment,
+      assignment,
       flipSub: false,
       subUp: false,
       subOpen: false,
@@ -965,7 +924,6 @@ export default function Calendar({
   }, [draftIsEmpty]);
 
   const selectEvent = (a) => {
-    if (a.preview) return;
     clearDragState();
     setDraftAssignment(null);
     if (selectedId === a.id) { setSelectedId(null); return; }
@@ -983,6 +941,29 @@ export default function Calendar({
   // Midpoint = month with the most days shown, so the header can't drift from the grid
   const focusDate = days[14];
 
+  // Starts the grid on the week with the 1st
+  const shiftMonth = (delta) =>
+    onViewDateChange(getWeekStart(new Date(focusDate.getFullYear(), focusDate.getMonth() + delta, 1)));
+
+  // Swipe left for the next month, right for the previous one
+  const swipeProps = {
+    onTouchStart: (e) => {
+      const t = e.touches[0];
+      swipeRef.current = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null;
+    },
+    onTouchCancel: () => { swipeRef.current = null; },
+    onTouchEnd: (e) => {
+      const start = swipeRef.current;
+      swipeRef.current = null;
+      if (!start) return;
+      const dx = e.changedTouches[0].clientX - start.x;
+      const dy = e.changedTouches[0].clientY - start.y;
+      if (Math.abs(dx) < SWIPE_PX || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+      setContextMenu(null);
+      shiftMonth(dx < 0 ? 1 : -1);
+    },
+  };
+
   const renderedAssignments = useMemo(() => {
     let list = assignments;
     if (draftAssignment) {
@@ -990,7 +971,7 @@ export default function Calendar({
         ? assignments.map((a) => (a.id === draftAssignment.id ? { ...a, ...draftAssignment } : a))
         : [{ ...draftAssignment }, ...assignments];
     }
-    return PREVIEW_ITEMS.length ? [...list, ...PREVIEW_ITEMS] : list;
+    return list;
   }, [assignments, draftAssignment]);
 
   const byDay = useMemo(() => {
@@ -1075,14 +1056,25 @@ export default function Calendar({
       <div className="flex-1 min-w-0 flex flex-col overflow-hidden" onContextMenu={(e) => openContextMenu(e)}>
 
         <div className="flex items-center px-3 py-1.5 border-b border-gray-100 dark:border-gray-800">
-          <span className="flex-1 text-sm font-medium text-gray-500 dark:text-gray-400 select-none">
-            {MONTH_NAMES[focusDate.getMonth()]} {focusDate.getFullYear()}
-          </span>
+          <div className="flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => { setContextMenu(null); setPickingDate(true); }}
+              className={`h-9 md:h-6 px-1.5 -ml-1.5 rounded text-sm font-medium select-none hover:text-gray-100 hover:bg-gray-800 ${pickingDate ? "text-gray-100 bg-gray-800" : "text-gray-400"}`}
+              title="go to date"
+            >
+              {MONTH_NAMES[focusDate.getMonth()]} {focusDate.getFullYear()}
+            </button>
+          </div>
           <div className="flex items-center gap-2">
-            <button type="button" onClick={() => shiftWeek(-1)} className={BTN_ICON} title="previous week">↑</button>
-            <button type="button" onClick={() => shiftWeek(1)} className={BTN_ICON} title="next week">↓</button>
+            <button type="button" onClick={() => shiftWeek(-1)} className={BTN_ICON} title="previous week">
+              <Icon name="arrow_forward" className="w-5 h-5 md:w-4 md:h-4 -rotate-90" />
+            </button>
+            <button type="button" onClick={() => shiftWeek(1)} className={BTN_ICON} title="next week">
+              <Icon name="arrow_forward" className="w-5 h-5 md:w-4 md:h-4 rotate-90" />
+            </button>
             <button type="button" onClick={() => onViewDateChange(getWeekStart(new Date()))} className={BTN_ICON} title="this week">
-              <ResetIcon />
+              <Icon name="calendar" className="w-5 h-5 md:w-4 md:h-4" />
             </button>
           </div>
         </div>
@@ -1095,7 +1087,7 @@ export default function Calendar({
           ))}
         </div>
 
-        <div className="grid grid-cols-7 flex-1 min-h-0" style={{ gridTemplateRows: `repeat(${numRows}, minmax(0, 1fr))` }}>
+        <div {...swipeProps} className="grid grid-cols-7 flex-1 min-h-0 touch-pan-y touch-pinch-zoom" style={{ gridTemplateRows: `repeat(${numRows}, minmax(0, 1fr))` }}>
           {days.map((d, i) => {
             const key = isoDate(d);
             const list = byDay.get(key) || [];
@@ -1192,7 +1184,7 @@ export default function Calendar({
                         data-chip-id={a.id}
                         type="button"
                         onMouseDown={(e) => {
-                          if (e.button !== 0 || a.preview) return;
+                          if (e.button !== 0) return;
                           dragRef.current = { assignment: a, startX: e.clientX, startY: e.clientY, started: false };
                         }}
                         onContextMenu={(e) => openContextMenu(e, { assignment: a, date: key })}
@@ -1209,11 +1201,10 @@ export default function Calendar({
                         className={[
                           "w-full text-left border-2 rounded px-1 py-0.5 transition-colors",
                           isSelected ? "cursor-grab active:cursor-grabbing" : "",
-                          a.preview ? "cursor-default" : "",
                           !isShort && isMedium ? "border-dashed" : "",
                           isDone || dragAssignmentId === a.id ? "opacity-30" : "",
                         ].join(" ")}
-                        title={a.preview ? `preset ${a.color + 1}: ${a.title}` : `${a.title || "(untitled)"} · ${a.class} · ${a.length}`}
+                        title={`${a.title || "(untitled)"} · ${a.class} · ${a.length}`}
                       >
                         <div className="flex items-center gap-1">
                           {a.starred ? <StarIcon /> : <span className="hidden md:inline-block w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ background: colors.dot }} />}
@@ -1295,6 +1286,16 @@ export default function Calendar({
         </div>
       )}
 
+      {pickingDate && (
+        <DatePicker
+          initial={focusDate}
+          monthNames={MONTH_NAMES}
+          dayLabels={DAY_LABELS}
+          onPick={(d) => { onViewDateChange(getWeekStart(d)); setPickingDate(false); }}
+          onClose={() => setPickingDate(false)}
+        />
+      )}
+
       {contextMenu ? (() => {
         const a = contextMenu.assignment;
         const nextStatus = a ? getNextStatus(a.status) : null;
@@ -1322,15 +1323,14 @@ export default function Calendar({
               </button>
             )}
 
-            {/* add assignment › course submenu: opens on hover, or on tap for touch screens */}
+            {/* add assignment, with a course submenu: opens on hover, or on tap for touch screens */}
             <div className="relative group/sub">
               <button
                 type="button"
                 onClick={() => setContextMenu((prev) => (prev ? { ...prev, subOpen: !prev.subOpen } : prev))}
-                className={`${MENU_ITEM} flex items-center justify-between cursor-default group-hover/sub:bg-gray-100 dark:group-hover/sub:bg-gray-800`}
+                className={`${MENU_ITEM} cursor-default group-hover/sub:bg-gray-100 dark:group-hover/sub:bg-gray-800`}
               >
-                <span>add assignment</span>
-                <span className="text-gray-400 dark:text-gray-500">›</span>
+                add assignment
               </button>
               <div
                 className={[

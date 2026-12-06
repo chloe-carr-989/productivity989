@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Archive from "./Archive";
 import Calendar, { getWeekStart } from "./Calendar";
+import Icon from "./Icon";
 import Login from "./Login";
 import { Unauthorized, api } from "./api";
 import { sortRainbow } from "./colors";
@@ -189,16 +190,18 @@ export default function App() {
   if (!user) return <Login onSignedIn={setUser} />;
 
   return (
-    <div className="h-[100dvh] p-2 md:p-4 flex flex-col gap-2">
+    <div className="h-[100dvh] px-2 md:p-4 flex flex-col gap-2">
       {error ? (
-        <div className="text-xs text-red-400 flex items-center gap-2">
+        <div className="text-xs text-red-400 flex items-center gap-2 pt-1.5 md:pt-0">
           {error}
-          <button type="button" onClick={() => setError("")} className="text-gray-500 hover:text-gray-300 px-2">×</button>
+          <button type="button" onClick={() => setError("")} className="flex text-gray-500 hover:text-gray-300 px-2" title="dismiss">
+            <Icon name="x" className="w-5 h-5 md:w-4 md:h-4" />
+          </button>
         </div>
       ) : null}
       <div className="flex-1 min-h-0">
         {view === "archive" ? (
-          <Archive semesters={semesters} onBack={() => setView("calendar")} onDone={setActiveCourses} />
+          <Archive semesters={semesters} onUpdate={updateCourse} onBack={setActiveCourses} />
         ) : (
           <Calendar
             assignments={shownItems}

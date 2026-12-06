@@ -29,7 +29,7 @@ export default function Login({ onSignedIn }) {
 
   const signup = mode === "signup";
   return (
-    <div className="min-h-screen flex items-center justify-center p-4">
+    <div className="min-h-dvh flex items-center justify-center p-4">
       <form onSubmit={submit} className="w-full max-w-xs flex flex-col gap-3">
         <h1 className="text-lg font-medium text-gray-200 text-center mb-2">{signup ? "Create account" : "Sign in"}</h1>
         <input name="username" autoComplete="username" autoCapitalize="none" autoFocus placeholder="username" className={INPUT} required />
