@@ -58,7 +58,7 @@ async function update(sql, user, id, body) {
   if ("semester_id" in body && Number(body.semester_id)) {
     // Only into one of this user's semesters; anything else leaves it where it is
     vals.push(Number(body.semester_id), user.id);
-    sets.push(`semester_id = coalesce((select id from semester where id = ${vals.length - 1}::int and user_id = ${vals.length}), a.semester_id)`);
+    sets.push(`semester_id = coalesce((select id from semester where id = $${vals.length - 1}::int and user_id = $${vals.length}), a.semester_id)`);
   }
   if ("due_date" in body) add("due_date", parseDate(body.due_date));
   if ("due_time" in body) add("due_time", str(body.due_time) || null);
